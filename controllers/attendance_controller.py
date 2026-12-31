@@ -10,6 +10,7 @@ from models.user import validate_person
 
 PKT = timezone(timedelta(hours=5))  # Pakistan time, so the date changes at local midnight
 CARD_TYPE = "id_card"
+QR_LINK = "https://school-managment-system-2.vercel.app/api/attendance/link/"
 
 
 def today():
@@ -21,7 +22,12 @@ def card_data(student, school):
     for field in ("campus", "name", "roll_number", "class_name", "section"):
         card[field] = student.get(field, "")
     token = student.get("qr_token")
-    card["qr"] = f"ATT:{token}" if token else ""
+    if not token:
+        # The admin opened the card before the student generated it
+        users.update_one({"_id": student["_id"], "qr_token": {"$exists": False}},
+                         {"$set": {"qr_token": secrets.token_urlsafe(16)}})
+        token = users.find_one({"_id": student["_id"]})["qr_token"]
+    card["qr"] = QR_LINK + token
     return card
 
 
