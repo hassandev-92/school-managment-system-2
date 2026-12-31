@@ -1,6 +1,9 @@
 """The page a student card's QR link opens. It marks nothing without a receptionist login."""
 from flask import Blueprint
 
+from models.common import ok
+from models.school import schools, users
+
 attendance_link_bp = Blueprint("attendance_link", __name__, url_prefix="/api/attendance")
 
 PAGE = """<!doctype html>
@@ -24,6 +27,7 @@ PAGE = """<!doctype html>
   input { display: block; width: 100%; margin-top: 8px; padding: 11px 14px; font: inherit; border: 1px solid #cbd5e1; border-radius: 8px }
   button { width: 100%; padding: 11px; font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: #17695c; border: 0; border-radius: 8px; cursor: pointer }
   button:hover { background: #12544a }
+  fieldset { border: 0; margin: 0; padding: 0 }
   :focus-visible { outline: 2px solid #f2b134; outline-offset: 2px }
   @media (max-width: 760px) {
     body { display: block }
@@ -45,9 +49,18 @@ PAGE = """<!doctype html>
   <h2>Attendance</h2>
   <div id="box" role="status">Ready. Scan a card.</div>
   <form id="login" hidden>
+    <fieldset id="reg" hidden disabled>
+      <label>Receptionist name<input id="name" required></label>
+    </fieldset>
     <label>Phone<input id="phone" type="tel" required></label>
-    <label>Password<input id="password" type="password" required></label>
-    <button>Log in</button>
+    <label>Password<input id="password" type="password" minlength="6" required></label>
+    <fieldset id="adm" hidden disabled>
+      <p>Admin approval</p>
+      <label>Admin phone<input id="aphone" type="tel" required></label>
+      <label>Admin password<input id="apassword" type="password" required></label>
+      <label>Admin code<input id="acode" type="password" required></label>
+    </fieldset>
+    <button id="go">Log in</button>
   </form>
 </main>
 <script>
@@ -55,6 +68,7 @@ const $ = (id) => document.getElementById(id);
 const find = (text) => (text.match(/(?:ATT:|\\/link\\/)([A-Za-z0-9_-]+)/) || [])[1];
 let pending = find(location.pathname);
 let typed = "";
+let school = null; // set when this campus has no receptionist yet
 
 function show(text, color) {
   $("box").textContent = text;
@@ -62,20 +76,44 @@ function show(text, color) {
   $("box").style.color = color ? "#fff" : "";
 }
 
-async function post(url, body) {
+async function post(url, body, token = localStorage.getItem("scanToken")) {
   const headers = { "Content-Type": "application/json" };
-  const token = localStorage.getItem("scanToken");
   if (token) headers.Authorization = "Bearer " + token;
   const res = await fetch(url, { method: "POST", headers, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   return { status: res.status, ok: res.ok && data.success !== false, data };
 }
 
+async function showForm(code) {
+  let info = { registered: true };
+  try {
+    const res = await fetch("/api/attendance/link/" + code + "/status");
+    info = (await res.json()).data;
+  } catch {}
+  school = info.registered ? null : info;
+  for (const id of ["reg", "adm"]) $(id).hidden = $(id).disabled = !school;
+  $("go").textContent = school ? "Register" : "Log in";
+  $("login").hidden = false;
+  show(school ? "Register a receptionist for " + school.school_name + ", " + school.campus : "Receptionist login required");
+}
+
+async function register() {
+  const admin = await post("/api/auth/login",
+    { phone: $("aphone").value, password: $("apassword").value, admin_code: $("acode").value }, null);
+  if (!admin.ok) return admin.data.message;
+  if (admin.data.data.role !== "admin" || admin.data.data.school_name !== school.school_name) {
+    return "Use the admin account of " + school.school_name;
+  }
+  const r = await post("/api/receptionists",
+    { name: $("name").value, phone: $("phone").value, password: $("password").value, campus: school.campus },
+    admin.data.token);
+  if (!r.ok) return Object.values(r.data.errors || {}).join(". ") || r.data.message;
+}
+
 async function mark(code) {
   if (!localStorage.getItem("scanToken")) {
     pending = code;
-    $("login").hidden = false;
-    return show("Receptionist login required");
+    return showForm(code);
   }
   show("Please wait...");
   try {
@@ -97,6 +135,13 @@ $("login").onsubmit = async (e) => {
   e.preventDefault();
   localStorage.removeItem("scanToken");
   try {
+    if (school) {
+      const problem = await register();
+      if (problem) return show(problem, "#c62828");
+      school = null;
+      for (const id of ["reg", "adm"]) $(id).hidden = $(id).disabled = true;
+      $("go").textContent = "Log in";
+    }
     const r = await post("/api/auth/login", { phone: $("phone").value, password: $("password").value });
     if (!r.ok || r.data.data.role !== "receptionist") {
       return show(r.ok ? "Only a receptionist can log in here" : r.data.message, "#c62828");
@@ -133,3 +178,15 @@ else if (!localStorage.getItem("scanToken")) $("login").hidden = false;
 def link_page(token):
     # The page reads the token from its own address
     return PAGE
+
+
+@attendance_link_bp.get("/link/<token>/status")
+def link_status(token):
+    """Does this card's school and campus already have a receptionist?"""
+    student = users.find_one({"qr_token": token, "role": "student"})
+    if not student:
+        return ok({"registered": True})
+    school = schools.find_one({"_id": student["school_id"]})
+    found = users.find_one({"role": "receptionist", "school_id": student["school_id"],
+                            "campus": student.get("campus")})
+    return ok({"registered": bool(found), "school_name": school["name"], "campus": student.get("campus")})
