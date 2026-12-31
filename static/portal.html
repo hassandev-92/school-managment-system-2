@@ -1,0 +1,155 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attendance Portal</title>
+<style>
+body{font-family:sans-serif;max-width:420px;margin:20px auto;padding:0 12px}
+input,select,button{width:100%;padding:10px;margin:4px 0;box-sizing:border-box}
+[hidden]{display:none}
+#card{border:2px solid #234;border-radius:10px;padding:14px;text-align:center}
+#qr img,#qr canvas{margin:auto}
+</style>
+<div id="login">
+  <h2>Login</h2>
+  <input id="phone" placeholder="Phone"><input id="password" type="password" placeholder="Password">
+  <button id="loginBtn">Login</button>
+  <details id="regBox"><summary>New student? Register</summary>
+    <select id="school"></select><select id="campus"></select>
+    <input id="rName" placeholder="Name"><input id="rPhone" placeholder="Phone">
+    <input id="rClass" placeholder="Class"><input id="rPass" type="password" placeholder="Password (6+ characters)">
+    <button id="regBtn">Register</button>
+  </details>
+</div>
+<div id="student" hidden>
+  <h2>My attendance</h2><p id="stats"></p>
+  <p id="note"></p>
+  <button id="genBtn" hidden>Generate your ID card</button>
+  <div id="card" hidden><div id="info"></div><div id="qr"></div></div>
+  <button id="regenBtn" hidden>Regenerate QR</button>
+  <ul id="history"></ul>
+</div>
+<div id="staff" hidden>
+  <h2>Attendance</h2>
+  <input id="hw" placeholder="Click here, then scan with a USB scanner" autocomplete="off">
+  <button id="startBtn">Start camera</button>
+  <div id="reader"></div>
+  <button id="finishBtn">Finish (mark others absent)</button>
+</div>
+<p id="msg"></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+let token = "", last = "", scanner = null;
+
+async function api(path, data) {
+  const res = await fetch("/api" + path, {
+    method: data ? "POST" : "GET",
+    headers: {"Content-Type": "application/json", Authorization: "Bearer " + token},
+    body: data ? JSON.stringify(data) : undefined
+  });
+  const out = await res.json();
+  $("msg").textContent = out.message || "";
+  return out;
+}
+
+function showCard(c) {
+  $("info").textContent = "";
+  for (const line of [c.school_name, c.campus, c.name, "Roll: " + c.roll_number,
+                      "Class: " + c.class_name + " - " + c.section]) {
+    const p = document.createElement("p");
+    p.textContent = line;
+    $("info").append(p);
+  }
+  $("qr").textContent = "";
+  new QRCode($("qr"), {text: c.qr, width: 180, height: 180});
+  $("card").hidden = false;
+  $("genBtn").hidden = true;
+  $("regenBtn").hidden = false;
+  $("note").textContent = "";
+}
+
+$("loginBtn").onclick = async () => {
+  const out = await api("/auth/login", {phone: $("phone").value, password: $("password").value});
+  if (!out.success) return;
+  token = out.token;
+  $("login").hidden = true;
+  if (out.data.role === "student") {
+    $("student").hidden = false;
+    const att = await api("/students/me/attendance");
+    const st = att.stats;
+    $("stats").textContent = st.percentage + "% | Present: " + st.present + " | Absent: " + st.absent;
+    for (const r of att.data) {
+      const li = document.createElement("li");
+      li.textContent = r.date + " - " + r.status;
+      $("history").append(li);
+    }
+    const notes = await api("/students/me/notifications");
+    const card = await api("/students/me/card");
+    if (card.success) return showCard(card.data);
+    $("msg").textContent = "";
+    $("note").textContent = "🔔 " + (notes.data[0]?.message || "Generate your ID card");
+    $("genBtn").hidden = false;
+  } else if (["receptionist", "admin"].includes(out.data.role)) {
+    $("staff").hidden = false;
+  } else {
+    $("msg").textContent = "Please use a student or receptionist account";
+  }
+};
+
+$("regenBtn").onclick = async () => {
+  if (!confirm("The old QR code will stop working. Continue?")) return;
+  const out = await api("/students/me/card/regenerate", {});
+  if (out.success) showCard(out.data);
+};
+
+let schools = [];
+const fillCampuses = () => {
+  $("campus").textContent = "";
+  for (const c of schools[$("school").selectedIndex]?.campuses || []) $("campus").add(new Option(c));
+};
+api("/schools").then(out => {
+  schools = out.data;
+  for (const s of schools) $("school").add(new Option(s.name));
+  fillCampuses();
+});
+$("school").onchange = fillCampuses;
+$("regBtn").onclick = async () => {
+  const out = await api("/auth/register-student", {
+    school_name: $("school").value, campus: $("campus").value, name: $("rName").value,
+    phone: $("rPhone").value, class_name: $("rClass").value, password: $("rPass").value});
+  if (out.success) $("msg").textContent = "Registered. Wait for admin approval, then login.";
+};
+
+$("genBtn").onclick = async () => {
+  const out = await api("/students/me/card", {});
+  if (out.success) showCard(out.data);
+};
+
+$("startBtn").onclick = () => {
+  if (scanner) return;
+  scanner = new Html5QrcodeScanner("reader", {fps: 10, qrbox: 220});
+  scanner.render(qr => {
+    if (qr !== last) mark(qr);  // the camera reads the same code many times
+  });
+};
+
+async function mark(qr) {
+  last = qr;
+  const out = await api("/attendance/scan", {qr});
+  if (out.success) $("msg").textContent = "✅ Present: " + out.data.name + " (" + out.data.roll_number + ")";
+}
+
+// A USB scanner types the QR text like a keyboard and then presses Enter
+$("hw").onkeydown = e => {
+  if (e.key !== "Enter") return;
+  const qr = $("hw").value.trim();
+  $("hw").value = "";
+  if (qr) mark(qr);
+};
+
+$("finishBtn").onclick = async () => {
+  if (!confirm("Finish today's attendance?")) return;
+  const out = await api("/attendance/finish", {});
+  if (out.success) $("msg").textContent = "Finished. Absent: " + out.data.absent;
+};
+</script>

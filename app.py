@@ -1,0 +1,40 @@
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()
+
+from flask import Flask
+from flask_cors import CORS
+
+from models.school import create_indexes
+from routes.attendance_routes import attendance_bp
+from routes.attendance_scan_routes import (
+    attendance_scan_bp,
+    ensure_indexes,
+    mark_absent_due,
+)
+from routes.auth_routes import auth_bp
+from routes.course_routes import course_bp
+from routes.student_routes import student_bp
+from routes.teacher_routes import teacher_bp
+
+app = Flask(__name__)
+
+origins = os.getenv("CORS_ORIGINS", "http://localhost:5000").split(",")
+CORS(app, origins=origins)
+
+create_indexes()
+ensure_indexes()
+
+app.register_blueprint(auth_bp)
+app.register_blueprint(teacher_bp)
+app.register_blueprint(course_bp)
+app.register_blueprint(student_bp)
+app.register_blueprint(attendance_scan_bp)
+app.register_blueprint(attendance_bp)
+
+app.cli.command("mark-absent")(mark_absent_due)
+
+if __name__ == "__main__":
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1", port=5000)
