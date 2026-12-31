@@ -21,8 +21,8 @@ from routes.teacher_routes import teacher_bp
 
 app = Flask(__name__)
 
-origins = os.getenv("CORS_ORIGINS", "http://localhost:5000").split(",")
-CORS(app, origins=origins)
+origins = os.getenv("CORS_ORIGINS", "http://localhost:5000,http://localhost:5173")
+CORS(app, origins=[o.strip().rstrip("/") for o in origins.split(",") if o.strip()])
 
 create_indexes()
 ensure_indexes()
@@ -33,6 +33,12 @@ app.register_blueprint(course_bp)
 app.register_blueprint(student_bp)
 app.register_blueprint(attendance_scan_bp)
 app.register_blueprint(attendance_bp)
+
+
+@app.get("/")
+def home():
+    return {"success": True, "message": "Backend is running"}
+
 
 app.cli.command("mark-absent")(mark_absent_due)
 
