@@ -7,18 +7,49 @@ PAGE = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Attendance</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@700&family=Figtree:wght@400;500;600&display=swap">
 <style>
-  body { font-family: system-ui, sans-serif; max-width: 420px; margin: 40px auto; padding: 0 16px; text-align: center }
-  input, button { box-sizing: border-box; width: 100%; padding: 12px; margin: 6px 0; font-size: 16px }
-  #box { padding: 28px 12px; border-radius: 12px; background: #eee; font-size: 22px }
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 1fr 1fr; background: #fff; color: #17212b; font-family: Figtree, system-ui, sans-serif }
+  h1, h2 { font-family: "Bricolage Grotesque", Figtree, sans-serif; margin: 0 }
+  aside { background: #0c332e; color: #fff; padding: 46px; display: flex; flex-direction: column; justify-content: space-between; gap: 24px }
+  .logo { width: 48px; height: 48px; border-radius: 10px; background: #f2b134; display: grid; place-items: center }
+  aside h1 { font-size: 46px; line-height: 1.25 }
+  aside p { color: #ffffffb3; line-height: 1.5 }
+  main { width: 100%; max-width: 384px; margin: auto; padding: 32px 0 }
+  main h2 { font-size: 30px; margin-bottom: 20px }
+  #box { padding: 22px 14px; margin-bottom: 20px; border-radius: 8px; background: #eef6f4; font-size: 20px; font-weight: 600; text-align: center }
+  label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 16px }
+  input { display: block; width: 100%; margin-top: 8px; padding: 11px 14px; font: inherit; border: 1px solid #cbd5e1; border-radius: 8px }
+  button { width: 100%; padding: 11px; font: inherit; font-size: 14px; font-weight: 600; color: #fff; background: #17695c; border: 0; border-radius: 8px; cursor: pointer }
+  button:hover { background: #12544a }
+  :focus-visible { outline: 2px solid #f2b134; outline-offset: 2px }
+  @media (max-width: 760px) {
+    body { display: block }
+    aside { padding: 20px }
+    aside h1 { font-size: 26px }
+    aside p, aside small { display: none }
+    main { padding: 24px 20px }
+  }
 </style>
-<div id="box">Ready. Scan a card.</div>
-<form id="login" hidden>
-  <p>Receptionist login</p>
-  <input id="phone" type="tel" placeholder="Phone" required>
-  <input id="password" type="password" placeholder="Password" required>
-  <button>Log in</button>
-</form>
+<aside>
+  <div class="logo"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#0c332e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5v6M6 12v5c3 3 9 3 12 0v-5"/></svg></div>
+  <div>
+    <h1>Every student record in one place.</h1>
+    <p>Scan a student card to mark today's attendance.</p>
+  </div>
+  <small>School Management System</small>
+</aside>
+<main>
+  <h2>Attendance</h2>
+  <div id="box" role="status">Ready. Scan a card.</div>
+  <form id="login" hidden>
+    <label>Phone<input id="phone" type="tel" required></label>
+    <label>Password<input id="password" type="password" required></label>
+    <button>Log in</button>
+  </form>
+</main>
 <script>
 const $ = (id) => document.getElementById(id);
 const find = (text) => (text.match(/(?:ATT:|\\/link\\/)([A-Za-z0-9_-]+)/) || [])[1];
@@ -27,8 +58,8 @@ let typed = "";
 
 function show(text, color) {
   $("box").textContent = text;
-  $("box").style.background = color || "#eee";
-  $("box").style.color = color ? "#fff" : "#000";
+  $("box").style.background = color || "";
+  $("box").style.color = color ? "#fff" : "";
 }
 
 async function post(url, body) {
