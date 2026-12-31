@@ -8,7 +8,9 @@ load_dotenv()
 from flask import Flask, request
 from flask_cors import CORS
 
+from controllers.student_controller import register_student
 from models.school import create_indexes, users
+from routes.attendance_link_routes import attendance_link_bp
 from routes.attendance_routes import attendance_bp
 from routes.attendance_scan_routes import (
     attendance_scan_bp,
@@ -57,6 +59,15 @@ app.register_blueprint(course_bp)
 app.register_blueprint(student_bp)
 app.register_blueprint(attendance_scan_bp)
 app.register_blueprint(attendance_bp)
+app.register_blueprint(attendance_link_bp)
+
+# Public: a student sends a registration request (no token)
+app.add_url_rule(
+    "/api/students/register",
+    endpoint="public_student_register",
+    view_func=register_student,
+    methods=["POST"],
+)
 
 
 @app.get("/")

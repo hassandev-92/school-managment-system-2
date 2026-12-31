@@ -22,9 +22,21 @@ def list_schools():
     return ok(data)
 
 
+def make_code(name):
+    """A free school code made from the school name, e.g. "Hermain Acme" -> HERMAI."""
+    base = "".join(c for c in name.upper() if c.isascii() and c.isalnum())[:6]
+    if len(base) < 2:
+        base = "SCH"
+    code, number = base, 2
+    while schools.find_one({"code": code}):
+        code, number = f"{base}{number}", number + 1
+    return code
+
+
 def register_admin():
     data = body()
-    name, code = text(data, "school_name"), text(data, "school_code").upper()
+    name = text(data, "school_name")
+    code = text(data, "school_code").upper() or make_code(name)
     raw = data.get("campuses")
     campuses = list(dict.fromkeys(str(c).strip() for c in raw if str(c).strip())) if isinstance(raw, list) else []
 
