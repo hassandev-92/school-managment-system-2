@@ -25,7 +25,7 @@ app = Flask(__name__)
 origins = os.getenv("CORS_ORIGINS", "http://localhost:5000,http://localhost:5173")
 CORS(app, origins=[o.strip().rstrip("/") for o in origins.split(",") if o.strip()])
 
-ADMIN_CODE = os.getenv("ADMIN_CODE", "").strip()
+ADMIN_CODE = os.getenv("ADMIN_SETUP_KEY", "").strip()
 
 
 @app.before_request
